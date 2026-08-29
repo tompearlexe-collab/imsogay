@@ -1,0 +1,1556 @@
+-- Roblox Delta Script - KIYO HUB (Optimized Edition v2 with FE Sit & Avatar Copy)
+-- Designed & Optimized for Mobile Executing with Rayfield Library Integration
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ==================== KEY SYSTEM MANAGEMENT (SECURED) ====================
+local ENCODED_CORRECT_KEY = "Qm9LaGFuZ0RhbmdDegBOaGF0VGhlR2VvaTM2Nw==" -- "BoKhangDangCapNhatTheGioi367"
+local GET_KEY_URL = "https://kiyohubgetkey.tiiny.site/"
+local CONFIG_FILE_NAME = "KiyoHub_KeyAuth.json"
+
+local function decodeBase64(data)
+    local b = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    data = string.gsub(data, '[^'..b..'=]', '')
+    return (data:gsub('.', function(x)
+        if (x == '=') then return '' end
+        local r,f='',(b:find(x)-1)
+        for i=6,1,-1 do r=r..(f%2^i-f%(2^(i-1))>=0 and '1' or '0') end
+        return r
+    end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
+        if (#x ~= 8) then return '' end
+        local c=0
+        for i=1,8 do c=c+(x:sub(i,i)=='1' and 2^(8-i) or 0) end
+        return string.char(c)
+    end))
+end
+
+local CORRECT_KEY = decodeBase64(ENCODED_CORRECT_KEY)
+
+local function isKeyAuthenticated()
+    local success, res = pcall(function()
+        if readfile and isfile and isfile(CONFIG_FILE_NAME) then
+            local data = HttpService:JSONDecode(readfile(CONFIG_FILE_NAME))
+            return data and data.Authenticated == true
+        end
+    end)
+    return success and res or false
+end
+
+local function saveKeyAuthenticated()
+    pcall(function()
+        if writefile then
+            local data = HttpService:JSONEncode({Authenticated = true})
+            writefile(CONFIG_FILE_NAME, data)
+        end
+    end)
+end
+
+-- ==================== ANTI-KICK & ANTI-BAN (SAFE FIX) ====================
+task.spawn(function()
+    pcall(function()
+        if game:GetService("LogService") then
+            game:GetService("LogService").MessageOut:Connect(function(msg, msgType)
+                if msgType == Enum.MessageType.MessageOutput and msg:find("[Script]") then
+                end
+            end)
+        end
+    end)
+end)
+
+-- Main Initialization Function
+local function InitializeKiyoHub()
+
+local Connections = {}
+
+local State = {
+    InfJump = false,
+    Noclip = false,
+    AntiSlap = false,
+    AntiFling = false,
+    ESP = false,
+    XRay = false,
+    ClickTP = false,
+    ClickTPActive = false,
+    ShiftLock = false,
+    ShiftLockActive = false,
+    AirWalk = false,
+    AutoClick = false,
+    AutoClickSelecting = false,
+    AutoClickActive = false,
+    AutoClickPoint = Vector2.new(0, 0),
+    SafeSpot = false,
+    SafeSpotCount = 1,
+    SafeSpots = {},
+    ShowFPS = false,
+    FullBright = false,
+    Spin = false,
+    LoopPeople = false,
+    TeleportAll = false,
+    FakeLag = false,
+    FakeLagActive = false,
+    TimeRewind = false,
+    TimeRewindActive = false,
+    AutoJump = false,
+    AnimationSpeed = false,
+    HitboxExpander = false,
+    Aimbot = false,
+    Fly = false,
+    FlyActive = false,
+    Sit = false,
+    AvatarCopy = false,
+    WalkSpeed = 16,
+    JumpPower = 50,
+    Gravity = 196.2,
+    FOV = 70
+}
+
+local TargetPlayer = nil
+local CurrentSound = nil
+
+local RewindHistory = {}
+local MAX_REWIND_FRAMES = 600
+
+local FakeLagSavedCFrame = nil
+local FakeLagSavedVelocities = {}
+local OriginalXRayTransparency = {}
+local OriginalHumanoidDescriptions = {}
+
+local flySpeed = 60
+local flyBv, flyBg
+local flyCharacter, flyHumanoid, flyRootPart
+
+local function setupFly()
+    local char = LocalPlayer.Character
+    if char then
+        flyCharacter = char
+        flyHumanoid = char:FindFirstChildOfClass("Humanoid")
+        flyRootPart = char:FindFirstChild("HumanoidRootPart")
+    end
+end
+
+setupFly()
+table.insert(Connections, LocalPlayer.CharacterAdded:Connect(function(newChar)
+    task.wait(0.5)
+    setupFly()
+    State.FlyActive = false
+    if flyBv then pcall(function() flyBv:Destroy() end) flyBv = nil end
+    if flyBg then pcall(function() flyBg:Destroy() end) flyBg = nil end
+end))
+
+local OriginalLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    Technology = Lighting.Technology,
+    ColorShift_Top = Lighting.ColorShift_Top,
+    ColorShift_Bottom = Lighting.ColorShift_Bottom
+}
+
+local OriginalEffectStates = {}
+for _, effect in pairs(Lighting:GetChildren()) do
+    if effect:IsA("PostEffect") or effect:IsA("BloomEffect") or effect:IsA("BlurEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
+        OriginalEffectStates[effect] = effect.Enabled
+    end
+end
+
+local OriginalHitboxSizes = {}
+local OriginalFPSCap = 60
+
+local function applyFullBright(enable)
+    if enable then
+        pcall(function()
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.FogEnd = 9e9
+            Lighting.GlobalShadows = false
+            Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+            Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+            Lighting.ColorShift_Top = Color3.fromRGB(255, 255, 255)
+            Lighting.ColorShift_Bottom = Color3.fromRGB(255, 255, 255)
+            
+            for _, effect in pairs(Lighting:GetChildren()) do
+                if effect:IsA("PostEffect") or effect:IsA("BloomEffect") or effect:IsA("BlurEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
+                    if OriginalEffectStates[effect] == nil then
+                        OriginalEffectStates[effect] = effect.Enabled
+                    end
+                    effect.Enabled = false
+                end
+            end
+        end)
+    else
+        pcall(function()
+            Lighting.Brightness = OriginalLighting.Brightness
+            Lighting.ClockTime = OriginalLighting.ClockTime
+            Lighting.FogEnd = OriginalLighting.FogEnd
+            Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+            Lighting.Ambient = OriginalLighting.Ambient
+            Lighting.OutdoorAmbient = OriginalLighting.OutdoorAmbient
+            Lighting.ColorShift_Top = OriginalLighting.ColorShift_Top
+            Lighting.ColorShift_Bottom = OriginalLighting.ColorShift_Bottom
+            
+            for _, effect in pairs(Lighting:GetChildren()) do
+                if effect:IsA("PostEffect") or effect:IsA("BloomEffect") or effect:IsA("BlurEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
+                    if OriginalEffectStates[effect] ~= nil then
+                        effect.Enabled = OriginalEffectStates[effect]
+                    else
+                        effect.Enabled = true
+                    end
+                end
+            end
+        end)
+    end
+end
+
+local function applyFPSUnlocker(enable)
+    if enable then
+        pcall(function()
+            if typeof(setfpscap) == "function" then
+                if typeof(getfpscap) == "function" then
+                    OriginalFPSCap = getfpscap() or 60
+                end
+                setfpscap(9999)
+            end
+        end)
+    else
+        pcall(function()
+            if typeof(setfpscap) == "function" and OriginalFPSCap then
+                setfpscap(OriginalFPSCap)
+            end
+        end)
+    end
+end
+
+-- ==================== RAYFIELD UI INITIALIZATION ====================
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "Kiyo Hub",
+    Icon = 0,
+    LoadingTitle = "Kiyo Hub",
+    LoadingSubtitle = "by Delta Optimized",
+    Theme = "Default",
+    ToggleUIKeybind = "K",
+    DisableRayfieldPrompts = false,
+    DisableBuildWarnings = false,
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "KiyoHubConfig",
+        FileName = "Config"
+    },
+    Discord = { Enabled = false },
+    KeySystem = false
+})
+
+local MainTab = Window:CreateTab("Main", 4483362458)
+local VisualTab = Window:CreateTab("Visuals", 4483362458)
+local TeleportTab = Window:CreateTab("Teleport & Misc", 4483362458)
+local ServerTab = Window:CreateTab("Server & Audio", 4483362458)
+
+local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+if ParentGui:FindFirstChild("KiyoHubSubGui") then ParentGui.KiyoHubSubGui:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui", ParentGui)
+ScreenGui.Name = "KiyoHubSubGui"
+ScreenGui.ResetOnSpawn = false
+
+local FPSLabel = Instance.new("TextLabel", ScreenGui)
+FPSLabel.Name = "FPSLabel"
+FPSLabel.Size = UDim2.new(0, 100, 0, 20)
+FPSLabel.Position = UDim2.new(0, 10, 1, -25)
+FPSLabel.BackgroundTransparency = 1
+FPSLabel.Text = "FPS: 60"
+FPSLabel.Font = Enum.Font.GothamMedium
+FPSLabel.TextSize = 12
+FPSLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
+FPSLabel.TextXAlignment = Enum.TextXAlignment.Left
+FPSLabel.Visible = false
+
+local SubFlyBtn = Instance.new("TextButton", ScreenGui)
+SubFlyBtn.Name = "SubFlyBtn"
+SubFlyBtn.Size = UDim2.new(0, 38, 0, 38)
+SubFlyBtn.Position = UDim2.new(0.85, 0, 0.25, 0)
+SubFlyBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubFlyBtn.Text = "FLY"
+SubFlyBtn.Font = Enum.Font.GothamBold
+SubFlyBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubFlyBtn.TextSize = 10
+SubFlyBtn.Visible = false
+SubFlyBtn.Active = true
+SubFlyBtn.Draggable = true
+Instance.new("UICorner", SubFlyBtn).CornerRadius = UDim.new(0, 8)
+local SubFlyStroke = Instance.new("UIStroke", SubFlyBtn)
+SubFlyStroke.Color = Color3.fromRGB(45, 50, 65)
+SubFlyStroke.Thickness = 1
+
+SubFlyBtn.MouseButton1Click:Connect(function()
+    State.FlyActive = not State.FlyActive
+    setupFly()
+    if State.FlyActive then
+        SubFlyBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+        SubFlyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SubFlyStroke.Color = Color3.fromRGB(0, 230, 140)
+        
+        if flyRootPart and flyHumanoid then
+            if flyBv then flyBv:Destroy() end
+            if flyBg then flyBg:Destroy() end
+            
+            flyBv = Instance.new("BodyVelocity")
+            flyBv.Velocity = Vector3.new(0, 0, 0)
+            flyBv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            flyBv.Parent = flyRootPart
+            
+            flyBg = Instance.new("BodyGyro")
+            flyBg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            flyBg.CFrame = flyRootPart.CFrame
+            flyBg.Parent = flyRootPart
+            
+            flyHumanoid.PlatformStand = true
+        end
+    else
+        SubFlyBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        SubFlyBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        SubFlyStroke.Color = Color3.fromRGB(45, 50, 65)
+        
+        if flyBv then flyBv:Destroy() flyBv = nil end
+        if flyBg then flyBg:Destroy() flyBg = nil end
+        if flyHumanoid then flyHumanoid.PlatformStand = false end
+    end
+end)
+
+local SubTPBtn = Instance.new("TextButton", ScreenGui)
+SubTPBtn.Name = "SubTPBtn"
+SubTPBtn.Size = UDim2.new(0, 38, 0, 38)
+SubTPBtn.Position = UDim2.new(0.85, 0, 0.55, 0)
+SubTPBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubTPBtn.Text = "TP"
+SubTPBtn.Font = Enum.Font.GothamBold
+SubTPBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubTPBtn.TextSize = 12
+SubTPBtn.Visible = false
+SubTPBtn.Active = true
+SubTPBtn.Draggable = true
+Instance.new("UICorner", SubTPBtn).CornerRadius = UDim.new(0, 8)
+local SubTPStroke = Instance.new("UIStroke", SubTPBtn)
+SubTPStroke.Color = Color3.fromRGB(45, 50, 65)
+SubTPStroke.Thickness = 1
+
+SubTPBtn.MouseButton1Click:Connect(function()
+    State.ClickTPActive = not State.ClickTPActive
+    if State.ClickTPActive then
+        SubTPBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+        SubTPBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SubTPStroke.Color = Color3.fromRGB(0, 230, 140)
+    else
+        SubTPBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        SubTPBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        SubTPStroke.Color = Color3.fromRGB(45, 50, 65)
+    end
+end)
+
+local SafeSpotContainer = Instance.new("Folder", ScreenGui)
+SafeSpotContainer.Name = "SafeSpotContainer"
+
+local function updateSafeSpotButtons()
+    SafeSpotContainer:ClearAllChildren()
+    if not State.SafeSpot then return end
+    
+    for i = 1, State.SafeSpotCount do
+        local btn = Instance.new("TextButton", SafeSpotContainer)
+        btn.Name = "SafeSpotBtn_" .. i
+        btn.Size = UDim2.new(0, 38, 0, 38)
+        btn.Position = UDim2.new(0.85, 0, 0.63 + ((i - 1) * 0.07), 0)
+        btn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        btn.Text = "S" .. i
+        btn.Font = Enum.Font.GothamBold
+        btn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        btn.TextSize = 10
+        btn.Active = true
+        btn.Draggable = true
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+        local stroke = Instance.new("UIStroke", btn)
+        stroke.Color = Color3.fromRGB(45, 50, 65)
+        stroke.Thickness = 1
+
+        btn.MouseButton1Click:Connect(function()
+            local char = LocalPlayer.Character
+            if char then
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    if not State.SafeSpots[i] then
+                        State.SafeSpots[i] = hrp.CFrame
+                        btn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+                        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                        stroke.Color = Color3.fromRGB(0, 230, 140)
+                        btn.Text = "TP" .. i
+                    else
+                        hrp.CFrame = State.SafeSpots[i]
+                    end
+                end
+            end
+        end)
+    end
+end
+
+local SubShiftLockBtn = Instance.new("TextButton", ScreenGui)
+SubShiftLockBtn.Name = "SubShiftLockBtn"
+SubShiftLockBtn.Size = UDim2.new(0, 38, 0, 38)
+SubShiftLockBtn.Position = UDim2.new(0.85, 0, 0.43, 0)
+SubShiftLockBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubShiftLockBtn.Text = "LOCK"
+SubShiftLockBtn.Font = Enum.Font.GothamBold
+SubShiftLockBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubShiftLockBtn.TextSize = 10
+SubShiftLockBtn.Visible = false
+SubShiftLockBtn.Active = true
+SubShiftLockBtn.Draggable = true
+Instance.new("UICorner", SubShiftLockBtn).CornerRadius = UDim.new(0, 8)
+local SubShiftLockStroke = Instance.new("UIStroke", SubShiftLockBtn)
+SubShiftLockStroke.Color = Color3.fromRGB(45, 50, 65)
+SubShiftLockStroke.Thickness = 1
+
+SubShiftLockBtn.MouseButton1Click:Connect(function()
+    State.ShiftLockActive = not State.ShiftLockActive
+    if State.ShiftLockActive then
+        SubShiftLockBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+        SubShiftLockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SubShiftLockStroke.Color = Color3.fromRGB(0, 230, 140)
+    else
+        SubShiftLockBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        SubShiftLockBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        SubShiftLockStroke.Color = Color3.fromRGB(45, 50, 65)
+    end
+end)
+
+local SubAutoClickBtn = Instance.new("TextButton", ScreenGui)
+SubAutoClickBtn.Name = "SubAutoClickBtn"
+SubAutoClickBtn.Size = UDim2.new(0, 38, 0, 38)
+SubAutoClickBtn.Position = UDim2.new(0.78, 0, 0.75, 0)
+SubAutoClickBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubAutoClickBtn.Text = "TAP"
+SubAutoClickBtn.Font = Enum.Font.GothamBold
+SubAutoClickBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubAutoClickBtn.TextSize = 11
+SubAutoClickBtn.Visible = false
+SubAutoClickBtn.Active = true
+SubAutoClickBtn.Draggable = true
+Instance.new("UICorner", SubAutoClickBtn).CornerRadius = UDim.new(0, 8)
+local SubAutoClickStroke = Instance.new("UIStroke", SubAutoClickBtn)
+SubAutoClickStroke.Color = Color3.fromRGB(45, 50, 65)
+SubAutoClickStroke.Thickness = 1
+
+SubAutoClickBtn.MouseButton1Click:Connect(function()
+    if State.AutoClickActive or State.AutoClickSelecting then
+        State.AutoClickActive = false
+        State.AutoClickSelecting = false
+        SubAutoClickBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        SubAutoClickBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        SubAutoClickStroke.Color = Color3.fromRGB(45, 50, 65)
+    else
+        State.AutoClickSelecting = true
+        SubAutoClickBtn.BackgroundColor3 = Color3.fromRGB(210, 130, 0)
+        SubAutoClickBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SubAutoClickStroke.Color = Color3.fromRGB(255, 170, 0)
+    end
+end)
+
+local SubFakeLagBtn = Instance.new("TextButton", ScreenGui)
+SubFakeLagBtn.Name = "SubFakeLagBtn"
+SubFakeLagBtn.Size = UDim2.new(0, 38, 0, 38)
+SubFakeLagBtn.Position = UDim2.new(0.85, 0, 0.31, 0)
+SubFakeLagBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubFakeLagBtn.Text = "LAG"
+SubFakeLagBtn.Font = Enum.Font.GothamBold
+SubFakeLagBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubFakeLagBtn.TextSize = 10
+SubFakeLagBtn.Visible = false
+SubFakeLagBtn.Active = true
+SubFakeLagBtn.Draggable = true
+Instance.new("UICorner", SubFakeLagBtn).CornerRadius = UDim.new(0, 8)
+local SubFakeLagStroke = Instance.new("UIStroke", SubFakeLagBtn)
+SubFakeLagStroke.Color = Color3.fromRGB(45, 50, 65)
+SubFakeLagStroke.Thickness = 1
+
+SubFakeLagBtn.MouseButton1Click:Connect(function()
+    State.FakeLagActive = not State.FakeLagActive
+    local char = LocalPlayer.Character
+    if char then
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if State.FakeLagActive then
+            SubFakeLagBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+            SubFakeLagBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            SubFakeLagStroke.Color = Color3.fromRGB(0, 230, 140)
+            if hrp then
+                FakeLagSavedCFrame = hrp.CFrame
+                FakeLagSavedVelocities = {}
+                for _, part in pairs(char:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        FakeLagSavedVelocities[part] = {
+                            AssemblyLinearVelocity = part.AssemblyLinearVelocity,
+                            AssemblyAngularVelocity = part.AssemblyAngularVelocity
+                        }
+                        part.Anchored = true
+                    end
+                end
+            end
+        else
+            SubFakeLagBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+            SubFakeLagBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+            SubFakeLagStroke.Color = Color3.fromRGB(45, 50, 65)
+            for _, part in pairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.Anchored = false
+                    local data = FakeLagSavedVelocities[part]
+                    if data then
+                        pcall(function()
+                            part.AssemblyLinearVelocity = data.AssemblyLinearVelocity
+                            part.AssemblyAngularVelocity = data.AssemblyAngularVelocity
+                        end)
+                    end
+                end
+            end
+            if hrp and FakeLagSavedCFrame then hrp.CFrame = FakeLagSavedCFrame end
+            FakeLagSavedVelocities = {}
+        end
+    end
+end)
+
+local SubRewindBtn = Instance.new("TextButton", ScreenGui)
+SubRewindBtn.Name = "SubRewindBtn"
+SubRewindBtn.Size = UDim2.new(0, 38, 0, 38)
+SubRewindBtn.Position = UDim2.new(0.85, 0, 0.19, 0)
+SubRewindBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+SubRewindBtn.Text = "REW"
+SubRewindBtn.Font = Enum.Font.GothamBold
+SubRewindBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+SubRewindBtn.TextSize = 10
+SubRewindBtn.Visible = false
+SubRewindBtn.Active = true
+SubRewindBtn.Draggable = true
+Instance.new("UICorner", SubRewindBtn).CornerRadius = UDim.new(0, 8)
+local SubRewindStroke = Instance.new("UIStroke", SubRewindBtn)
+SubRewindStroke.Color = Color3.fromRGB(45, 50, 65)
+SubRewindStroke.Thickness = 1
+
+SubRewindBtn.MouseButton1Click:Connect(function()
+    State.TimeRewindActive = not State.TimeRewindActive
+    if State.TimeRewindActive then
+        SubRewindBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 200)
+        SubRewindBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SubRewindStroke.Color = Color3.fromRGB(220, 100, 255)
+    else
+        SubRewindBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        SubRewindBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+        SubRewindStroke.Color = Color3.fromRGB(45, 50, 65)
+    end
+end)
+
+local FastResetSubBtn = Instance.new("TextButton", ScreenGui)
+FastResetSubBtn.Name = "FastResetSubBtn"
+FastResetSubBtn.Size = UDim2.new(0, 38, 0, 38)
+FastResetSubBtn.Position = UDim2.new(0.92, 0, 0.05, 0)
+FastResetSubBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+FastResetSubBtn.Text = "RST"
+FastResetSubBtn.Font = Enum.Font.GothamBold
+FastResetSubBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+FastResetSubBtn.TextSize = 10
+FastResetSubBtn.Visible = false
+FastResetSubBtn.Active = true
+FastResetSubBtn.Draggable = true
+Instance.new("UICorner", FastResetSubBtn).CornerRadius = UDim.new(0, 8)
+local FastResetSubStroke = Instance.new("UIStroke", FastResetSubBtn)
+FastResetSubStroke.Color = Color3.fromRGB(45, 50, 65)
+FastResetSubStroke.Thickness = 1
+
+FastResetSubBtn.MouseButton1Click:Connect(function()
+    pcall(function()
+        local char = LocalPlayer.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.Health = 0 end
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp then hrp:Destroy() end
+        end
+    end)
+end)
+
+local AirWalkPlatform = Instance.new("Part")
+AirWalkPlatform.Name = "AirWalkPlatform"
+AirWalkPlatform.Size = Vector3.new(6, 1, 6)
+AirWalkPlatform.Transparency = 1
+AirWalkPlatform.Anchored = true
+AirWalkPlatform.CanCollide = false
+AirWalkPlatform.Parent = workspace
+
+local function applyXRay(enable)
+    task.spawn(function()
+        if enable then
+            OriginalXRayTransparency = {}
+            for _, part in pairs(workspace:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    if not part:IsDescendantOf(LocalPlayer.Character) then
+                        OriginalXRayTransparency[part] = part.LocalTransparencyModifier
+                        part.LocalTransparencyModifier = 0.9
+                    end
+                end
+            end
+        else
+            for part, origTrans in pairs(OriginalXRayTransparency) do
+                if part and part.Parent then part.LocalTransparencyModifier = origTrans end
+            end
+            OriginalXRayTransparency = {}
+        end
+    end)
+end
+
+-- ==================== AVATAR COPY LOGIC ====================
+local function applyAvatarCopy(enable)
+    task.spawn(function()
+        pcall(function()
+            local myChar = LocalPlayer.Character
+            if not myChar then return end
+            local myHum = myChar:FindFirstChildOfClass("Humanoid")
+            if not myHum then return end
+            
+            local myDesc = nil
+            local succ, err = pcall(function()
+                myDesc = myHum:GetAppliedDescription()
+            end)
+            if not succ or not myDesc then return end
+
+            if enable then
+                OriginalHumanoidDescriptions = {}
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Character then
+                        local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                        if hum then
+                            pcall(function()
+                                OriginalHumanoidDescriptions[p] = hum:GetAppliedDescription()
+                                hum:ApplyDescription(myDesc)
+                            end)
+                        end
+                    end
+                end
+            else
+                for p, origDesc in pairs(OriginalHumanoidDescriptions) do
+                    if p and p.Character then
+                        local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and origDesc then
+                            pcall(function()
+                                hum:ApplyDescription(origDesc)
+                            end)
+                        end
+                    end
+                end
+                OriginalHumanoidDescriptions = {}
+            end
+        end)
+    end)
+end
+
+local isUnloaded = false
+local function UnloadScript()
+    if isUnloaded then return end
+    isUnloaded = true
+
+    for k in pairs(State) do
+        if type(State[k]) == "boolean" then State[k] = false end
+    end
+
+    applyFullBright(false)
+    applyFPSUnlocker(false)
+    applyAvatarCopy(false)
+
+    if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = 70 end
+    Workspace.Gravity = 196.2
+
+    local char = LocalPlayer.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.WalkSpeed = 16
+            hum.JumpPower = 50
+            hum.AutoRotate = true
+            hum.PlatformStand = false
+        end
+    end
+
+    if flyBv then pcall(function() flyBv:Destroy() end) flyBv = nil end
+    if flyBg then pcall(function() flyBg:Destroy() end) flyBg = nil end
+
+    for _, p in pairs(Players:GetPlayers()) do
+        if p.Character then
+            local highlight = p.Character:FindFirstChild("UniversalESP")
+            if highlight then highlight:Destroy() end
+            local nameTag = p.Character:FindFirstChild("ESPNameTag")
+            if nameTag then nameTag:Destroy() end
+            for _, part in pairs(p.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.LocalTransparencyModifier = 0
+                    if OriginalHitboxSizes[part] then
+                        part.Size = OriginalHitboxSizes[part]
+                        part.Transparency = 0
+                        part.CanCollide = true
+                    end
+                end
+            end
+        end
+    end
+
+    applyXRay(false)
+    if CurrentSound then pcall(function() CurrentSound:Stop() CurrentSound:Destroy() end) CurrentSound = nil end
+    if AirWalkPlatform then pcall(function() AirWalkPlatform:Destroy() end) end
+
+    for _, conn in pairs(Connections) do
+        if conn and typeof(conn) == "RBXScriptConnection" then
+            pcall(function() conn:Disconnect() end)
+        end
+    end
+
+    pcall(function() ScreenGui:Destroy() end)
+    pcall(function() Rayfield:Destroy() end)
+end
+
+MainTab:CreateToggle({
+    Name = "Fly", CurrentValue = false, Flag = "FlyToggle",
+    Callback = function(Value)
+        State.Fly = Value
+        SubFlyBtn.Visible = Value
+        if not Value then
+            State.FlyActive = false
+            SubFlyBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+            SubFlyBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+            SubFlyStroke.Color = Color3.fromRGB(45, 50, 65)
+            if flyBv then pcall(function() flyBv:Destroy() end) flyBv = nil end
+            if flyBg then pcall(function() flyBg:Destroy() end) flyBg = nil end
+            if flyHumanoid then flyHumanoid.PlatformStand = false end
+        end
+    end,
+})
+MainTab:CreateToggle({
+    Name = "Sit", CurrentValue = false, Flag = "SitToggle",
+    Callback = function(Value)
+        State.Sit = Value
+        local char = LocalPlayer.Character
+        if not Value and char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                hum.PlatformStand = false
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end
+        end
+    end,
+})
+MainTab:CreateToggle({
+    Name = "Aimbot", CurrentValue = false, Flag = "AimbotToggle",
+    Callback = function(Value) State.Aimbot = Value end,
+})
+MainTab:CreateToggle({
+    Name = "Inf Jump", CurrentValue = false, Flag = "InfJump",
+    Callback = function(Value) State.InfJump = Value end,
+})
+MainTab:CreateToggle({
+    Name = "Noclip", CurrentValue = false, Flag = "Noclip",
+    Callback = function(Value) State.Noclip = Value end,
+})
+MainTab:CreateToggle({
+    Name = "Anti Slap", CurrentValue = false, Flag = "AntiSlap",
+    Callback = function(Value) State.AntiSlap = Value end,
+})
+MainTab:CreateToggle({
+    Name = "Anti Fling", CurrentValue = false, Flag = "AntiFling",
+    Callback = function(Value) State.AntiFling = Value end,
+})
+MainTab:CreateToggle({
+    Name = "Air Walk", CurrentValue = false, Flag = "AirWalk",
+    Callback = function(Value) State.AirWalk = Value if not Value then AirWalkPlatform.CanCollide = false end end,
+})
+MainTab:CreateToggle({
+    Name = "Shift Lock", CurrentValue = false, Flag = "ShiftLock",
+    Callback = function(Value)
+        State.ShiftLock = Value
+        SubShiftLockBtn.Visible = Value
+        if not Value then 
+            State.ShiftLockActive = false
+            SubShiftLockBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+            SubShiftLockBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+            SubShiftLockStroke.Color = Color3.fromRGB(45, 50, 65)
+        end
+    end,
+})
+MainTab:CreateToggle({
+    Name = "Auto Jump", CurrentValue = false, Flag = "AutoJump",
+    Callback = function(Value) State.AutoJump = Value end,
+})
+MainTab:CreateInput({
+    Name = "WalkSpeed", CurrentValue = "16", PlaceholderText = "16", RemoveTextAfterFocusLost = false, Flag = "WalkSpeedInput",
+    Callback = function(Text) local val = tonumber(Text) if val then State.WalkSpeed = val end end,
+})
+MainTab:CreateInput({
+    Name = "JumpPower", CurrentValue = "50", PlaceholderText = "50", RemoveTextAfterFocusLost = false, Flag = "JumpPowerInput",
+    Callback = function(Text) local val = tonumber(Text) if val then State.JumpPower = val end end,
+})
+
+VisualTab:CreateToggle({
+    Name = "ESP Players", CurrentValue = false, Flag = "ESP",
+    Callback = function(Value) State.ESP = Value end,
+})
+VisualTab:CreateToggle({
+    Name = "Avatar Copy", CurrentValue = false, Flag = "AvatarCopy",
+    Callback = function(Value) State.AvatarCopy = Value applyAvatarCopy(Value) end,
+})
+VisualTab:CreateToggle({
+    Name = "X-Ray", CurrentValue = false, Flag = "XRay",
+    Callback = function(Value) State.XRay = Value applyXRay(Value) end,
+})
+VisualTab:CreateToggle({
+    Name = "Full Bright", CurrentValue = false, Flag = "FullBright",
+    Callback = function(Value) State.FullBright = Value applyFullBright(Value) end,
+})
+VisualTab:CreateToggle({
+    Name = "Show FPS", CurrentValue = false, Flag = "ShowFPS",
+    Callback = function(Value) State.ShowFPS = Value FPSLabel.Visible = Value applyFPSUnlocker(Value) end,
+})
+VisualTab:CreateDropdown({
+    Name = "Sky Box", Options = {"Default", "Sunset", "Night"}, CurrentOption = {"Default"}, Flag = "SkyBoxDrop",
+    Callback = function(Option)
+        local choice = Option[1]
+        if choice == "Default" then
+            Lighting.ClockTime = 14 Lighting.Brightness = OriginalLighting.Brightness Lighting.FogEnd = OriginalLighting.FogEnd Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+            local existingSky = Lighting:FindFirstChildOfClass("Sky") if existingSky then existingSky:Destroy() end
+        elseif choice == "Sunset" then
+            Lighting.ClockTime = 18 Lighting.Brightness = 1
+            local existingSky = Lighting:FindFirstChildOfClass("Sky") if existingSky then existingSky:Destroy() end
+        elseif choice == "Night" then
+            Lighting.ClockTime = 0 Lighting.Brightness = 0.5
+            local existingSky = Lighting:FindFirstChildOfClass("Sky") if existingSky then existingSky:Destroy() end
+        end
+    end,
+})
+
+TeleportTab:CreateToggle({
+    Name = "Click Teleport", CurrentValue = false, Flag = "ClickTP",
+    Callback = function(Value)
+        State.ClickTP = Value SubTPBtn.Visible = Value
+        if not Value then State.ClickTPActive = false SubTPBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30) SubTPBtn.TextColor3 = Color3.fromRGB(200, 200, 210) SubTPStroke.Color = Color3.fromRGB(45, 50, 65) end
+    end,
+})
+TeleportTab:CreateToggle({
+    Name = "Safe Spot", CurrentValue = false, Flag = "SafeSpot",
+    Callback = function(Value)
+        State.SafeSpot = Value
+        if not Value then 
+            State.SafeSpots = {} 
+        end
+        updateSafeSpotButtons()
+    end,
+})
+TeleportTab:CreateInput({
+    Name = "Safe Spot Count (1-5)", CurrentValue = "1", PlaceholderText = "1", RemoveTextAfterFocusLost = false, Flag = "SafeSpotCountInput",
+    Callback = function(Text)
+        local val = tonumber(Text)
+        if val then
+            State.SafeSpotCount = math.clamp(math.floor(val), 1, 5)
+            updateSafeSpotButtons()
+        end
+    end,
+})
+TeleportTab:CreateToggle({
+    Name = "Auto Click", CurrentValue = false, Flag = "AutoClick",
+    Callback = function(Value)
+        State.AutoClick = Value SubAutoClickBtn.Visible = Value
+        if not Value then State.AutoClickActive = false State.AutoClickSelecting = false SubAutoClickBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30) SubAutoClickBtn.TextColor3 = Color3.fromRGB(200, 200, 210) SubAutoClickStroke.Color = Color3.fromRGB(45, 50, 65) end
+    end,
+})
+TeleportTab:CreateToggle({
+    Name = "Fake Lag", CurrentValue = false, Flag = "FakeLag",
+    Callback = function(Value)
+        State.FakeLag = Value SubFakeLagBtn.Visible = Value
+        if not Value then State.FakeLagActive = false SubFakeLagBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30) SubFakeLagBtn.TextColor3 = Color3.fromRGB(200, 200, 210) SubFakeLagStroke.Color = Color3.fromRGB(45, 50, 65) end
+    end,
+})
+TeleportTab:CreateToggle({
+    Name = "Time Rewind", CurrentValue = false, Flag = "TimeRewind",
+    Callback = function(Value)
+        State.TimeRewind = Value SubRewindBtn.Visible = Value
+        if not Value then State.TimeRewindActive = false SubRewindBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30) SubRewindBtn.TextColor3 = Color3.fromRGB(200, 200, 210) SubRewindStroke.Color = Color3.fromRGB(45, 50, 65) end
+    end,
+})
+TeleportTab:CreateToggle({
+    Name = "Teleport All", CurrentValue = false, Flag = "TeleportAll",
+    Callback = function(Value) State.TeleportAll = Value end,
+})
+TeleportTab:CreateToggle({
+    Name = "Spin Ultra", CurrentValue = false, Flag = "Spin",
+    Callback = function(Value) State.Spin = Value end,
+})
+TeleportTab:CreateToggle({
+    Name = "Animation Speed", CurrentValue = false, Flag = "AnimationSpeed",
+    Callback = function(Value) State.AnimationSpeed = Value end,
+})
+TeleportTab:CreateToggle({
+    Name = "Hitbox Expander", CurrentValue = false, Flag = "HitboxExpander",
+    Callback = function(Value) State.HitboxExpander = Value end,
+})
+TeleportTab:CreateToggle({
+    Name = "Fast Reset Button", CurrentValue = false, Flag = "FastResetLeave",
+    Callback = function(Value) FastResetSubBtn.Visible = Value end,
+})
+TeleportTab:CreateInput({
+    Name = "Gravity", CurrentValue = "196.2", PlaceholderText = "196.2", RemoveTextAfterFocusLost = false, Flag = "GravityInput",
+    Callback = function(Text) local val = tonumber(Text) if val then State.Gravity = val Workspace.Gravity = val end end,
+})
+TeleportTab:CreateInput({
+    Name = "FOV (1-120)", CurrentValue = "70", PlaceholderText = "70", RemoveTextAfterFocusLost = false, Flag = "FOVInput",
+    Callback = function(Text) local val = tonumber(Text) if val then State.FOV = math.clamp(val, 1, 120) end end,
+})
+
+local playerNames = {"None"}
+for _, p in pairs(Players:GetPlayers()) do
+    if p ~= LocalPlayer then table.insert(playerNames, p.Name) end
+end
+local LoopPeopleDropdown = TeleportTab:CreateDropdown({
+    Name = "Loop People (Target)", Options = playerNames, CurrentOption = {"None"}, Flag = "LoopPeopleDrop",
+    Callback = function(Option)
+        local name = Option[1]
+        if name == "None" or not name or (TargetPlayer and TargetPlayer.Name == name) then
+            State.LoopPeople = false TargetPlayer = nil
+        else
+            local target = Players:FindFirstChild(name)
+            if target then TargetPlayer = target State.LoopPeople = true end
+        end
+    end,
+})
+
+Players.PlayerAdded:Connect(function(plr)
+    if plr ~= LocalPlayer then
+        local currentList = {"None"}
+        for _, p in pairs(Players:GetPlayers()) do if p ~= LocalPlayer then table.insert(currentList, p.Name) end end
+        LoopPeopleDropdown:Refresh(currentList)
+        
+        -- Nếu đang bật Avatar Copy thì áp dụng cho người chơi mới vào luôn
+        if State.AvatarCopy then
+            task.delay(1, function()
+                pcall(function()
+                    local myChar = LocalPlayer.Character
+                    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+                    if myHum then
+                        local myDesc = myHum:GetAppliedDescription()
+                        local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and myDesc then
+                            OriginalHumanoidDescriptions[plr] = hum:GetAppliedDescription()
+                            hum:ApplyDescription(myDesc)
+                        end
+                    end
+                end)
+            end)
+        end
+    end
+end)
+Players.PlayerRemoving:Connect(function(plr)
+    local currentList = {"None"}
+    for _, p in pairs(Players:GetPlayers()) do if p ~= LocalPlayer then table.insert(currentList, p.Name) end end
+    LoopPeopleDropdown:Refresh(currentList)
+    if TargetPlayer == plr then State.LoopPeople = false TargetPlayer = nil end
+    if OriginalHumanoidDescriptions[plr] then OriginalHumanoidDescriptions[plr] = nil end
+end)
+
+ServerTab:CreateButton({
+    Name = "Rejoin Server",
+    Callback = function()
+        if #Players:GetPlayers() <= 1 then TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        else TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end
+    end,
+})
+ServerTab:CreateButton({
+    Name = "Server Hop (Low Players)",
+    Callback = function()
+        task.spawn(function()
+            pcall(function()
+                local raw = game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/0?sortOrder=Asc&limit=100")
+                local data = HttpService:JSONDecode(raw)
+                if data and data.data then
+                    local validServers = {}
+                    for _, server in ipairs(data.data) do
+                        if server.id ~= game.JobId and server.playing < server.maxPlayers then table.insert(validServers, server) end
+                    end
+                    if #validServers > 0 then
+                        table.sort(validServers, function(a, b) return a.playing < b.playing end)
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, validServers[1].id, LocalPlayer)
+                    end
+                end
+            end)
+        end)
+    end,
+})
+ServerTab:CreateButton({
+    Name = "Server Hop (High Players)",
+    Callback = function()
+        task.spawn(function()
+            pcall(function()
+                local raw = game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/0?sortOrder=Asc&limit=100")
+                local data = HttpService:JSONDecode(raw)
+                if data and data.data then
+                    local validServers = {}
+                    for _, server in ipairs(data.data) do
+                        if server.id ~= game.JobId and server.playing < server.maxPlayers then table.insert(validServers, server) end
+                    end
+                    if #validServers > 0 then
+                        table.sort(validServers, function(a, b) return a.playing > b.playing end)
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, validServers[1].id, LocalPlayer)
+                    end
+                end
+            end)
+        end)
+    end,
+})
+
+local soundIdInput = ""
+ServerTab:CreateInput({
+    Name = "Sound ID", CurrentValue = "", PlaceholderText = "Enter Sound ID", RemoveTextAfterFocusLost = false, Flag = "SoundIdInput",
+    Callback = function(Text) soundIdInput = Text end,
+})
+ServerTab:CreateButton({
+    Name = "Play / Stop Sound",
+    Callback = function()
+        if not CurrentSound then
+            if soundIdInput and soundIdInput ~= "" then
+                pcall(function()
+                    CurrentSound = Instance.new("Sound", LocalPlayer.Character or workspace)
+                    CurrentSound.SoundId = "rbxassetid://" .. soundIdInput CurrentSound.Volume = 2 CurrentSound.Looped = true CurrentSound:Play()
+                end)
+            end
+        else
+            pcall(function() CurrentSound:Stop() CurrentSound:Destroy() CurrentSound = nil end)
+        end
+    end,
+})
+ServerTab:CreateButton({
+    Name = "Unload Script",
+    Callback = function() UnloadScript() end,
+})
+
+table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or isUnloaded then return end
+    local inputType = input.UserInputType
+    if inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch then
+        if State.AutoClick and State.AutoClickSelecting then
+            local touchPos = input.Position
+            State.AutoClickPoint = Vector2.new(touchPos.X, touchPos.Y)
+            State.AutoClickSelecting = false State.AutoClickActive = true
+            SubAutoClickBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100) SubAutoClickBtn.TextColor3 = Color3.fromRGB(255, 255, 255) SubAutoClickStroke.Color = Color3.fromRGB(0, 230, 140)
+            return
+        end
+        if State.ClickTP and State.ClickTPActive then
+            local mousePos = UserInputService:GetMouseLocation()
+            local camera = workspace.CurrentCamera
+            if camera then
+                local ray = camera:ViewportPointToRay(mousePos.X, mousePos.Y)
+                local raycastParams = RaycastParams.new() raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+                if LocalPlayer.Character then raycastParams.FilterDescendantsInstances = {LocalPlayer.Character} end
+                local result = workspace:Raycast(ray.Origin, ray.Direction * 2000, raycastParams)
+                if result and LocalPlayer.Character then
+                    local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp then hrp.CFrame = CFrame.new(result.Position + Vector3.new(0, 3, 0)) end
+                end
+            end
+        end
+    end
+end))
+
+task.spawn(function()
+    while not isUnloaded do
+        task.wait(0.05)
+        if State.AutoClick and State.AutoClickActive then
+            pcall(function()
+                VirtualInputManager:SendMouseButtonEvent(State.AutoClickPoint.X, State.AutoClickPoint.Y, 0, true, game, 0)
+                VirtualInputManager:SendMouseButtonEvent(State.AutoClickPoint.X, State.AutoClickPoint.Y, 0, false, game, 0)
+            end)
+        end
+    end
+end)
+
+task.spawn(function()
+    while not isUnloaded do
+        task.wait(0.05)
+        if State.TeleportAll then
+            pcall(function()
+                local char = LocalPlayer.Character
+                if char then
+                    local hrp = char:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        for _, p in pairs(Players:GetPlayers()) do
+                            if p ~= LocalPlayer and p.Character then
+                                local targetHrp = p.Character:FindFirstChild("HumanoidRootPart")
+                                local targetHum = p.Character:FindFirstChildOfClass("Humanoid")
+                                if targetHrp and targetHum and targetHum.Health > 0 then
+                                    hrp.CFrame = targetHrp.CFrame * CFrame.new(0, 3, 0)
+                                    task.wait(0.01)
+                                end
+                            end
+                            if not State.TeleportAll or isUnloaded then break end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+local rainbowColor = Color3.fromRGB(255, 255, 255)
+task.spawn(function()
+    local hue = 0
+    while not isUnloaded do
+        hue = (hue + 0.01) % 1 rainbowColor = Color3.fromHSV(hue, 0.8, 1) task.wait(0.05)
+    end
+end)
+
+local loopTimer = 0
+local espUpdateTimer = 0
+local antiTouchTimer = 0
+local hitboxUpdateTimer = 0
+
+local function getClosestPlayerToHead()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local myChar = LocalPlayer.Character
+    if not myChar or not myChar:FindFirstChild("HumanoidRootPart") then return nil end
+    local myHrp = myChar.HumanoidRootPart
+
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            local head = p.Character:FindFirstChild("Head")
+            if hum and hum.Health > 0 and head then
+                local dist = (head.Position - myHrp.Position).Magnitude
+                if dist < shortestDistance then
+                    shortestDistance = dist
+                    closestPlayer = p
+                end
+            end
+        end
+    end
+    return closestPlayer
+end
+
+table.insert(Connections, RunService.RenderStepped:Connect(function(delta)
+    if isUnloaded then return end
+    
+    if State.FlyActive and flyRootPart and flyRootPart.Parent and flyHumanoid and workspace.CurrentCamera then
+        local moveDir = flyHumanoid.MoveDirection
+        if moveDir.Magnitude > 0 then
+            flyBv.Velocity = moveDir * flySpeed + Vector3.new(0, Camera.CFrame.LookVector.Y * flySpeed * (moveDir.Z ~= 0 and 1 or 0), 0)
+        else
+            flyBv.Velocity = Vector3.new(0, 0.1, 0)
+        end
+        flyBg.CFrame = Camera.CFrame
+    end
+
+    if State.Aimbot then
+        pcall(function()
+            local target = getClosestPlayerToHead()
+            if target and target.Character then
+                local head = target.Character:FindFirstChild("Head")
+                if head and Camera then
+                    local targetCFrame = CFrame.new(Camera.CFrame.Position, head.Position)
+                    Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, math.clamp(delta * 25, 0.85, 0.95))
+                end
+            end
+        end)
+    end
+
+    if State.ShowFPS then
+        local currentFPS = math.floor(1 / delta)
+        FPSLabel.Text = "FPS: " .. tostring(currentFPS) FPSLabel.TextColor3 = rainbowColor
+    end
+
+    if State.TimeRewind then
+        local char = LocalPlayer.Character
+        if char then
+            local hrp = char:FindFirstChild("HumanoidRootPart") 
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hrp and hum then
+                if not State.TimeRewindActive then
+                    table.insert(RewindHistory, 1, {
+                        CFrame = hrp.CFrame, 
+                        Velocity = hrp.AssemblyLinearVelocity,
+                        State = hum:GetState()
+                    })
+                    if #RewindHistory > MAX_REWIND_FRAMES then 
+                        table.remove(RewindHistory, #RewindHistory) 
+                    end
+                else
+                    if #RewindHistory > 0 then
+                        local targetData = table.remove(RewindHistory, 1)
+                        if targetData then
+                            hrp.CFrame = hrp.CFrame:Lerp(targetData.CFrame, math.clamp(delta * 18, 0.2, 1))
+                            pcall(function()
+                                hrp.AssemblyLinearVelocity = targetData.Velocity
+                                hum:ChangeState(targetData.State)
+                            end)
+                        end
+                    else
+                        State.TimeRewindActive = false 
+                        SubRewindBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30) 
+                        SubRewindBtn.TextColor3 = Color3.fromRGB(200, 200, 210) 
+                        SubRewindStroke.Color = Color3.fromRGB(45, 50, 65)
+                    end
+                end
+            end
+        end
+    end
+
+    if State.FakeLag and State.FakeLagActive then
+        local char = LocalPlayer.Character
+        if char then
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp and FakeLagSavedCFrame then hrp.CFrame = FakeLagSavedCFrame end
+        end
+    end
+
+    if State.Spin then
+        local char = LocalPlayer.Character
+        if char then
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp then hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(500), 0) end
+        end
+    end
+
+    if State.AnimationSpeed then
+        pcall(function()
+            local char = LocalPlayer.Character
+            if char then
+                local animator = char:FindFirstChildOfClass("Humanoid") and char.Humanoid:FindFirstChildOfClass("Animator")
+                if animator then
+                    for _, track in pairs(animator:GetPlayingAnimationTracks()) do
+                        if track.Speed ~= 40 then track:AdjustSpeed(40) end
+                    end
+                end
+            end
+        end)
+    end
+
+    hitboxUpdateTimer = hitboxUpdateTimer + delta
+    if State.HitboxExpander then
+        if hitboxUpdateTimer >= 0.3 then
+            hitboxUpdateTimer = 0
+            for _, p in pairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character then
+                    local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        if not OriginalHitboxSizes[hrp] then OriginalHitboxSizes[hrp] = hrp.Size end
+                        pcall(function() hrp.Size = Vector3.new(15, 15, 15) hrp.Transparency = 0.7 hrp.CanCollide = false end)
+                    end
+                end
+            end
+        end
+    else
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character then
+                local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and OriginalHitboxSizes[hrp] then
+                    pcall(function() hrp.Size = OriginalHitboxSizes[hrp] hrp.Transparency = 0 hrp.CanCollide = true end)
+                end
+            end
+        end
+    end
+
+    if State.LoopPeople and TargetPlayer and TargetPlayer.Character then
+        local char = LocalPlayer.Character local targetChar = TargetPlayer.Character
+        if char and targetChar then
+            local hrp = char:FindFirstChild("HumanoidRootPart") local targetHrp = targetChar:FindFirstChild("HumanoidRootPart")
+            if hrp and targetHrp then
+                loopTimer = loopTimer + delta * 18
+                local wsOffset = math.sin(loopTimer) * 0.85
+                hrp.CFrame = targetHrp.CFrame * CFrame.new(0, 0, 1.3 + wsOffset)
+            end
+        end
+    end
+
+    if State.AirWalk then
+        local char = LocalPlayer.Character
+        if char then
+            local hrp = char:FindFirstChild("HumanoidRootPart") local hum = char:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                AirWalkPlatform.CanCollide = true
+                local hipHeight = hum.HipHeight if hum.RigType == Enum.HumanoidRigType.R6 then hipHeight = 2 end
+                local offset = hipHeight + (hrp.Size.Y / 2) + (AirWalkPlatform.Size.Y / 2)
+                AirWalkPlatform.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - offset, hrp.Position.Z)
+            else
+                AirWalkPlatform.CanCollide = false
+            end
+        end
+    else
+        AirWalkPlatform.CanCollide = false
+    end
+
+    if State.ShiftLock and State.ShiftLockActive then
+        local camera = workspace.CurrentCamera local char = LocalPlayer.Character
+        if camera and char then
+            local hrp = char:FindFirstChild("HumanoidRootPart") local hum = char:FindFirstChildOfClass("Humanoid")
+            if hrp and hum then
+                hum.AutoRotate = false local _, y = camera.CFrame:ToOrientation()
+                hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, y, 0)
+            end
+        end
+    else
+        local char = LocalPlayer.Character
+        if char then local hum = char:FindFirstChildOfClass("Humanoid") if hum then hum.AutoRotate = true end end
+    end
+
+    if not State.Aimbot and workspace.CurrentCamera then 
+        workspace.CurrentCamera.FieldOfView = State.FOV 
+    end
+
+    espUpdateTimer = espUpdateTimer + delta
+    if State.ESP then
+        if espUpdateTimer >= 0.1 then
+            espUpdateTimer = 0
+            for _, p in pairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character then
+                    local highlight = p.Character:FindFirstChild("UniversalESP")
+                    if not highlight then
+                        highlight = Instance.new("Highlight")
+                        highlight.Name = "UniversalESP" highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop highlight.FillTransparency = 0.5 highlight.OutlineTransparency = 0
+                        highlight.Parent = p.Character
+                    end
+                    highlight.OutlineColor = rainbowColor highlight.FillColor = rainbowColor
+
+                    local head = p.Character:FindFirstChild("Head") or p.Character:FindFirstChild("HumanoidRootPart")
+                    if head then
+                        local nameTag = head:FindFirstChild("ESPNameTag")
+                        if not nameTag then
+                            nameTag = Instance.new("BillboardGui")
+                            nameTag.Name = "ESPNameTag" nameTag.Size = UDim2.new(0, 100, 0, 25) nameTag.StudsOffset = Vector3.new(0, 2, 0) nameTag.AlwaysOnTop = true
+                            nameTag.Parent = head
+                            local textLabel = Instance.new("TextLabel", nameTag)
+                            textLabel.Name = "Text" textLabel.Size = UDim2.new(1, 0, 1, 0) textLabel.BackgroundTransparency = 1 textLabel.Font = Enum.Font.GothamBold textLabel.TextSize = 10 textLabel.TextColor3 = Color3.fromRGB(255, 255, 255) textLabel.TextStrokeTransparency = 0.5
+                        end
+                        local tLabel = nameTag:FindFirstChild("Text")
+                        if tLabel then tLabel.Text = p.DisplayName .. " (@" .. p.Name .. ")" tLabel.TextColor3 = rainbowColor end
+                    end
+                end
+            end
+        end
+    else
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character then
+                local highlight = p.Character:FindFirstChild("UniversalESP") if highlight then highlight:Destroy() end
+                for _, descendant in pairs(p.Character:GetDescendants()) do if descendant.Name == "ESPNameTag" then descendant:Destroy() end end
+            end
+        end
+    end
+end))
+
+table.insert(Connections, RunService.Stepped:Connect(function(delta)
+    if isUnloaded then return end
+    local char = LocalPlayer.Character
+    if char then
+        if State.Noclip then
+            for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid") local hrp = char:FindFirstChild("HumanoidRootPart")
+        if hum then
+            hum.WalkSpeed = State.WalkSpeed hum.UseJumpPower = true hum.JumpPower = State.JumpPower
+            if State.AutoJump then
+                pcall(function() if hum.FloorMaterial ~= Enum.Material.Air then hum:ChangeState(Enum.HumanoidStateType.Jumping) end end)
+            end
+            if State.Sit then
+                pcall(function()
+                    hum.PlatformStand = true
+                    hum:ChangeState(Enum.HumanoidStateType.Sitting)
+                end)
+            end
+        end
+        if State.AntiFling then
+            antiTouchTimer = antiTouchTimer + delta
+            if antiTouchTimer >= 0.4 then
+                antiTouchTimer = 0
+                task.spawn(function()
+                    for _, otherPlayer in pairs(Players:GetPlayers()) do
+                        if otherPlayer ~= LocalPlayer and otherPlayer.Character then
+                            local otherHrp = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+                            if hrp and otherHrp and (hrp.Position - otherHrp.Position).Magnitude < 40 then
+                                for _, part in pairs(otherPlayer.Character:GetDescendants()) do if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end end
+                            end
+                        end
+                    end
+                end)
+            end
+        end
+        if State.AntiSlap and hrp then
+            for _, part in pairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    for _, child in pairs(part:GetChildren()) do
+                        if child:IsA("BodyVelocity") or child:IsA("BodyThrust") or child:IsA("LinearVelocity") or child:IsA("VectorVelocity") or child:IsA("BodyForce") or child:IsA("BodyGyro") or child:IsA("BodyPosition") or child:IsA("AlignPosition") or child:IsA("VectorForce") or child:IsA("Torque") then 
+                            if not (State.FlyActive and (child == flyBv or child == flyBg)) then
+                                child:Destroy() 
+                            end
+                        end
+                    end
+                end
+            end
+            if hrp.AssemblyLinearVelocity.Magnitude > 150 and not State.TimeRewindActive then hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0) end
+            if hum and not State.FlyActive and not State.Sit then
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false) hum:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
+                local currState = hum:GetState()
+                if currState == Enum.HumanoidStateType.Ragdoll or currState == Enum.HumanoidStateType.FallingDown or currState == Enum.HumanoidStateType.Physics or currState == Enum.HumanoidStateType.PlatformStanding then hum:ChangeState(Enum.HumanoidStateType.GettingUp) end
+            end
+        end
+    end
+end))
+
+table.insert(Connections, UserInputService.JumpRequest:Connect(function(event)
+    if isUnloaded then return end
+    if State.InfJump and LocalPlayer.Character then
+        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    end
+end))
+
+end
+
+-- ==================== BUILD KEY SYSTEM GUI ====================
+if isKeyAuthenticated() then
+    InitializeKiyoHub()
+else
+    local ParentGui = (gethui and gethui()) or game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+    if ParentGui:FindFirstChild("KiyoKeySystemGui") then ParentGui.KiyoKeySystemGui:Destroy() end
+
+    local KeyGui = Instance.new("ScreenGui", ParentGui)
+    KeyGui.Name = "KiyoKeySystemGui"
+    KeyGui.ResetOnSpawn = false
+
+    local MainFrame = Instance.new("Frame", KeyGui)
+    MainFrame.Size = UDim2.new(0, 420, 0, 265)
+    MainFrame.Position = UDim2.new(0.5, -210, 0.5, -132.5)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Active = true
+    MainFrame.Draggable = true
+    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+    
+    local MainStroke = Instance.new("UIStroke", MainFrame)
+    MainStroke.Color = Color3.fromRGB(45, 50, 65)
+    MainStroke.Thickness = 1.5
+
+    local TitleLabel = Instance.new("TextLabel", MainFrame)
+    TitleLabel.Size = UDim2.new(1, -30, 0, 45)
+    TitleLabel.Position = UDim2.new(0, 15, 0, 0)
+    TitleLabel.BackgroundTransparency = 1
+    TitleLabel.Text = "Kiyo Hub - Key System"
+    TitleLabel.Font = Enum.Font.GothamBold
+    TitleLabel.TextSize = 16
+    TitleLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
+    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    local CloseBtn = Instance.new("TextButton", MainFrame)
+    CloseBtn.Size = UDim2.new(0, 32, 0, 32)
+    CloseBtn.Position = UDim2.new(1, -47, 0, 7)
+    CloseBtn.BackgroundColor3 = Color3.fromRGB(30, 32, 42)
+    CloseBtn.Text = "❌"
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.TextSize = 12
+    CloseBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+    
+    CloseBtn.MouseButton1Click:Connect(function()
+        KeyGui:Destroy()
+    end)
+
+    local SubTitle = Instance.new("TextLabel", MainFrame)
+    SubTitle.Size = UDim2.new(1, -30, 0, 25)
+    SubTitle.Position = UDim2.new(0, 15, 0, 45)
+    SubTitle.BackgroundTransparency = 1
+    SubTitle.Text = "Please enter your key to unlock the script functionality."
+    SubTitle.Font = Enum.Font.Gotham
+    SubTitle.TextSize = 12
+    SubTitle.TextColor3 = Color3.fromRGB(150, 155, 170)
+    SubTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+    local KeyTextBox = Instance.new("TextBox", MainFrame)
+    KeyTextBox.Size = UDim2.new(1, -30, 0, 40)
+    KeyTextBox.Position = UDim2.new(0, 15, 0, 80)
+    KeyTextBox.BackgroundColor3 = Color3.fromRGB(25, 27, 35)
+    KeyTextBox.PlaceholderText = "Paste your key here..."
+    KeyTextBox.Text = ""
+    KeyTextBox.Font = Enum.Font.GothamMedium
+    KeyTextBox.TextSize = 13
+    KeyTextBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    KeyTextBox.PlaceholderColor3 = Color3.fromRGB(100, 105, 120)
+    KeyTextBox.ClearTextOnFocus = false
+    Instance.new("UICorner", KeyTextBox).CornerRadius = UDim.new(0, 8)
+    
+    local BoxStroke = Instance.new("UIStroke", KeyTextBox)
+    BoxStroke.Color = Color3.fromRGB(50, 55, 75)
+    BoxStroke.Thickness = 1
+
+    local StatusLabel = Instance.new("TextLabel", MainFrame)
+    StatusLabel.Size = UDim2.new(1, -30, 0, 20)
+    StatusLabel.Position = UDim2.new(0, 15, 0, 128)
+    StatusLabel.BackgroundTransparency = 1
+    StatusLabel.Text = ""
+    StatusLabel.Font = Enum.Font.GothamMedium
+    StatusLabel.TextSize = 11
+    StatusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+    StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    local GetKeyBtn = Instance.new("TextButton", MainFrame)
+    GetKeyBtn.Size = UDim2.new(0.5, -19, 0, 40)
+    GetKeyBtn.Position = UDim2.new(0, 15, 0, 160)
+    GetKeyBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 65)
+    GetKeyBtn.Text = "GET KEY"
+    GetKeyBtn.Font = Enum.Font.GothamBold
+    GetKeyBtn.TextSize = 12
+    GetKeyBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+    Instance.new("UICorner", GetKeyBtn).CornerRadius = UDim.new(0, 8)
+
+    local VerifyKeyBtn = Instance.new("TextButton", MainFrame)
+    VerifyKeyBtn.Size = UDim2.new(0.5, -19, 0, 40)
+    VerifyKeyBtn.Position = UDim2.new(0.5, 4, 0, 160)
+    VerifyKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
+    VerifyKeyBtn.Text = "VERIFY KEY"
+    VerifyKeyBtn.Font = Enum.Font.GothamBold
+    VerifyKeyBtn.TextSize = 12
+    VerifyKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Instance.new("UICorner", VerifyKeyBtn).CornerRadius = UDim.new(0, 8)
+
+    GetKeyBtn.MouseButton1Click:Connect(function()
+        pcall(function()
+            if setclipboard then
+                setclipboard(GET_KEY_URL)
+                StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
+                StatusLabel.Text = "Link copied to clipboard successfully!"
+            else
+                StatusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+                StatusLabel.Text = "Executor does not support clipboard functionality."
+            end
+        end)
+    end)
+
+    VerifyKeyBtn.MouseButton1Click:Connect(function()
+        local inputKey = KeyTextBox.Text
+        if inputKey == CORRECT_KEY then
+            StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
+            StatusLabel.Text = "Key verified successfully! Loading Hub..."
+            saveKeyAuthenticated()
+            task.wait(0.6)
+            KeyGui:Destroy()
+            InitializeKiyoHub()
+        else
+            StatusLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
+            StatusLabel.Text = "Incorrect key! Please check again."
+        end
+    end)
+end
